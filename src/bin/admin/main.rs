@@ -2,8 +2,6 @@
 
 mod hex_fmt;
 mod import_airtable;
-mod import_memopzk;
-mod import_vcard;
 mod list_current;
 mod nullint_fmt;
 mod update_person;
@@ -72,16 +70,6 @@ fn handler(req: Request) -> Response {
         Some("import-airtable") => match req.method() {
             &Method::GET => html_response(200, include_str!("import-airtable.html")),
             &Method::POST => util::handle_upload(db, req, import_airtable::handler),
-            _ => text_response(405, "Request method must be GET or POST.\r\n"),
-        },
-        Some("import-memopzk") => match req.method() {
-            &Method::GET => html_response(200, include_str!("import-memopzk.html")),
-            &Method::POST => util::handle_upload(db, req, import_memopzk::handler),
-            _ => text_response(405, "Request method must be GET or POST.\r\n"),
-        },
-        Some("import-vcard") => match req.method() {
-            &Method::GET => html_response(200, include_str!("import-vcard.html")),
-            &Method::POST => util::handle_upload(db, req, import_vcard::handler),
             _ => text_response(405, "Request method must be GET or POST.\r\n"),
         },
         Some("list-current") => match req.method() {
