@@ -79,6 +79,12 @@ pub(crate) fn handler(db: Connection, _: Request) -> Response {
     html_response(
         200,
         Html::builder()
+            .head(|head| {
+                head.style(|style| {
+                    style
+                        .text("@media (prefers-color-scheme: dark) { html { filter: invert(1); } }")
+                })
+            })
             .body(|body| {
                 body.table(|tbl| {
                     *tbl = table;
