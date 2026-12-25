@@ -57,31 +57,23 @@ pub(crate) fn handler(db: Connection, file: UploadedFile) -> Response {
                     );
 
                     let url = row.get(url_col).map(str::trim).unwrap_or("");
-                    if !url.is_empty() {
-                        http500_unless!(
-                            "Failed to UPDATE person",
-                            db.execute(format!(
-                                "UPDATE person SET url = CAST(unhex('{}') AS TEXT) WHERE name = CAST(unhex('{}') AS TEXT) AND url IS NULL",
-                                HexFmt::new(url.as_bytes()),
-                                hex_name
-                            ))
-                        );
-                    }
+                    let sql_text = |v: &str| {
+                        if v.is_empty() {
+                            "NULL".to_string()
+                        } else {
+                            format!("CAST(unhex('{}') AS TEXT)", HexFmt::new(v.as_bytes()))
+                        }
+                    };
+                    let url_sql = if url.starts_with("http://") || url.starts_with("https://") {
+                        sql_text(url)
+                    } else {
+                        "NULL".to_string()
+                    };
 
                     let address = address_col
                         .and_then(|c| row.get(c))
                         .map(str::trim)
                         .unwrap_or("");
-                    if !address.is_empty() {
-                        http500_unless!(
-                            "Failed to UPDATE person",
-                            db.execute(format!(
-                                "UPDATE person SET address = CAST(unhex('{}') AS TEXT) WHERE name = CAST(unhex('{}') AS TEXT)",
-                                HexFmt::new(address.as_bytes()),
-                                hex_name
-                            ))
-                        );
-                    }
 
                     let birthday = row
                         .get(birthday_col)
@@ -92,20 +84,29 @@ pub(crate) fn handler(db: Connection, file: UploadedFile) -> Response {
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default();
-                    if let [Some(d), Some(m), Some(y)] = birthday[..] {
-                        if (1..=31).contains(&d)
-                            && (1..=12).contains(&m)
-                            && (1000..=9999).contains(&y)
+                    let (bd, bm, by) = match birthday[..] {
+                        [Some(d), Some(m), Some(y)]
+                            if (1..=31).contains(&d)
+                                && (1..=12).contains(&m)
+                                && (1000..=9999).contains(&y) =>
                         {
-                            http500_unless!(
-                                "Failed to UPDATE person",
-                                db.execute(format!(
-                                    "UPDATE person SET birth_day = {}, birth_month = {}, birth_year = {} WHERE name = CAST(unhex('{}') AS TEXT)",
-                                    d, m, y, hex_name
-                                ))
-                            );
+                            (d.to_string(), m.to_string(), y.to_string())
                         }
-                    }
+                        _ => ("NULL".to_string(), "NULL".to_string(), "NULL".to_string()),
+                    };
+
+                    http500_unless!(
+                        "Failed to UPDATE person",
+                        db.execute(format!(
+                            "UPDATE person SET url = {}, address = {}, birth_day = {}, birth_month = {}, birth_year = {} WHERE name = CAST(unhex('{}') AS TEXT)",
+                            url_sql,
+                            sql_text(address),
+                            bd,
+                            bm,
+                            by,
+                            hex_name
+                        ))
+                    );
 
                     http500_unless!(
                         "Failed to INSERT INTO pzk",
