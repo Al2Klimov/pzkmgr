@@ -6,18 +6,6 @@ rust-version = "1.91.1" # NixOS 25.11
 license = "AGPL-3.0"
 authors = ["Alexander A. Klimov <a@kli.mov>"]
 
-[dependencies]
-cgi = "0.8.0"
-csv = "1.4.0"
-html = "0.6.3"
-sqlite = "0.37.0"
-
-[dependencies.ical]
-version = "0.11.0"
-default-features = false
-features = ["vcard", "generator"]
-
-[dependencies.multipart]
-version = "0.18.0"
-default-features = false
-features = ["server"]
+[build-dependencies]
+bindgen = "0.73.2"
+pkg-config = "0.3.34"

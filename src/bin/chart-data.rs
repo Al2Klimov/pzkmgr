@@ -1,7 +1,5 @@
-use cgi::{
-    Request, Response, binary_response, handle, http::header::CONTENT_DISPOSITION, text_response,
-};
-use sqlite::{Connection, OpenFlags};
+use pzkmgr::cgi::{Request, Response, binary_response, handle, text_response};
+use pzkmgr::sqlite::Connection;
 use std::{env::var_os, io::Write};
 
 fn main() {
@@ -22,11 +20,8 @@ fn handler(_: Request) -> Response {
     }
 
     macro_rules! read_col {
-        ($row:expr, $col:expr, $typ:ty) => {
-            http500_unless!(
-                format!("Failed to read column {}", $col),
-                $row.try_read::<$typ, _>($col)
-            )
+        ($row:expr, $col:expr, $read:ident) => {
+            http500_unless!(format!("Failed to read column {}", $col), $row.$read($col))
         };
     }
 
@@ -37,10 +32,7 @@ fn handler(_: Request) -> Response {
             eprintln!("Env var \"{}\" missing.", PZKMGR_DB);
             return text_response(500, "Error\r\n");
         }
-        Some(path) => http500_unless!(
-            "Failed to open database",
-            Connection::open_with_flags(path, OpenFlags::new().with_read_only())
-        ),
+        Some(path) => http500_unless!("Failed to open database", Connection::open(path, true)),
     };
 
     http500_unless!(
@@ -48,7 +40,7 @@ fn handler(_: Request) -> Response {
         db.set_busy_timeout(4096)
     );
 
-    let query = http500_unless!(
+    let mut query = http500_unless!(
         "Failed to prepare query",
         db.prepare("SELECT snapshot_time, COUNT(*) AS people FROM pzk GROUP BY snapshot_time ORDER BY snapshot_time")
     );
@@ -57,23 +49,23 @@ fn handler(_: Request) -> Response {
 
     writeln!(&mut body, "snapshot_time,people").unwrap();
 
-    for i in query {
-        let row = http500_unless!("Failed to fetch row", i);
+    while http500_unless!("Failed to fetch row", query.step()) {
+        let row = &query;
 
         writeln!(
             &mut body,
             "{},{}",
-            read_col!(row, "snapshot_time", i64),
-            read_col!(row, "people", i64)
+            read_col!(row, "snapshot_time", read_i64).unwrap_or_default(),
+            read_col!(row, "people", read_i64).unwrap_or_default()
         )
         .unwrap();
     }
 
     let mut resp = binary_response(200, "text/csv; charset=utf-8", body);
 
-    resp.headers_mut().insert(
-        CONTENT_DISPOSITION,
-        "attachment; filename=\"pzkmgr-chart.csv\"".parse().unwrap(),
+    resp.insert_header(
+        "Content-Disposition",
+        "attachment; filename=\"pzkmgr-chart.csv\"",
     );
 
     resp

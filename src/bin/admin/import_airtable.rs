@@ -1,10 +1,12 @@
-use crate::{hex_fmt::HexFmt, http500_unless, util::UploadedFile};
-use cgi::{Response, text_response};
-use csv::ReaderBuilder;
-use sqlite::Connection;
+use crate::{hex_fmt::HexFmt, http500_unless};
+use pzkmgr::{
+    cgi::{Response, text_response},
+    csv,
+    sqlite::Connection,
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) fn handler(db: Connection, file: UploadedFile) -> Response {
+pub(crate) fn handler(db: Connection, file: &[u8]) -> Response {
     http500_unless!(
         "Failed to init database",
         db.execute(include_str!("schema.sql"))
@@ -18,11 +20,14 @@ pub(crate) fn handler(db: Connection, file: UploadedFile) -> Response {
     )
     .as_secs();
 
-    let mut reader = ReaderBuilder::new().from_reader(file);
-
-    let headers = match reader.headers() {
+    let mut records = match csv::parse(file) {
         Err(err) => return text_response(400, format!("Invalid CSV: {}\r\n", err)),
-        Ok(headers) => headers.clone(),
+        Ok(records) => records.into_iter(),
+    };
+
+    let headers = match records.next() {
+        None => return text_response(400, "Invalid CSV: missing required columns\r\n"),
+        Some(headers) => headers,
     };
 
     let col = |name: &str| headers.iter().position(|h| h.trim() == name);
@@ -39,63 +44,61 @@ pub(crate) fn handler(db: Connection, file: UploadedFile) -> Response {
 
     let address_col = col("Адрес для писем");
 
-    for i in reader.records() {
-        match i {
-            Err(err) => return text_response(400, format!("Invalid CSV: {}\r\n", err)),
-            Ok(row) => match row.get(name_col) {
-                None => {}
-                Some(_) if row.get(list_col).map(str::trim) != Some("Общий список") => {}
-                Some(name) => {
-                    let hex_name = HexFmt::new(name.as_bytes());
+    for row in records {
+        match row.get(name_col).map(String::as_str) {
+            None => {}
+            Some(_) if row.get(list_col).map(|s| s.trim()) != Some("Общий список") => {}
+            Some(name) => {
+                let hex_name = HexFmt::new(name.as_bytes());
 
-                    http500_unless!(
-                        "Failed to INSERT INTO person",
-                        db.execute(format!(
-                            "INSERT OR IGNORE INTO person(name) VALUES (CAST(unhex('{}') AS TEXT))",
-                            hex_name
-                        ))
-                    );
+                http500_unless!(
+                    "Failed to INSERT INTO person",
+                    db.execute(format!(
+                        "INSERT OR IGNORE INTO person(name) VALUES (CAST(unhex('{}') AS TEXT))",
+                        hex_name
+                    ))
+                );
 
-                    let url = row.get(url_col).map(str::trim).unwrap_or("");
-                    let sql_text = |v: &str| {
-                        if v.is_empty() {
-                            "NULL".to_string()
-                        } else {
-                            format!("CAST(unhex('{}') AS TEXT)", HexFmt::new(v.as_bytes()))
-                        }
-                    };
-                    let url_sql = if url.starts_with("http://") || url.starts_with("https://") {
-                        sql_text(url)
-                    } else {
+                let url = row.get(url_col).map(|s| s.trim()).unwrap_or("");
+                let sql_text = |v: &str| {
+                    if v.is_empty() {
                         "NULL".to_string()
-                    };
+                    } else {
+                        format!("CAST(unhex('{}') AS TEXT)", HexFmt::new(v.as_bytes()))
+                    }
+                };
+                let url_sql = if url.starts_with("http://") || url.starts_with("https://") {
+                    sql_text(url)
+                } else {
+                    "NULL".to_string()
+                };
 
-                    let address = address_col
-                        .and_then(|c| row.get(c))
-                        .map(str::trim)
-                        .unwrap_or("");
+                let address = address_col
+                    .and_then(|c| row.get(c))
+                    .map(|s| s.trim())
+                    .unwrap_or("");
 
-                    let birthday = row
-                        .get(birthday_col)
-                        .map(|b| {
-                            b.trim()
-                                .split('/')
-                                .map(|p| p.parse::<u32>().ok())
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default();
-                    let (bd, bm, by) = match birthday[..] {
-                        [Some(d), Some(m), Some(y)]
-                            if (1..=31).contains(&d)
-                                && (1..=12).contains(&m)
-                                && (1000..=9999).contains(&y) =>
-                        {
-                            (d.to_string(), m.to_string(), y.to_string())
-                        }
-                        _ => ("NULL".to_string(), "NULL".to_string(), "NULL".to_string()),
-                    };
+                let birthday = row
+                    .get(birthday_col)
+                    .map(|b| {
+                        b.trim()
+                            .split('/')
+                            .map(|p| p.parse::<u32>().ok())
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let (bd, bm, by) = match birthday[..] {
+                    [Some(d), Some(m), Some(y)]
+                        if (1..=31).contains(&d)
+                            && (1..=12).contains(&m)
+                            && (1000..=9999).contains(&y) =>
+                    {
+                        (d.to_string(), m.to_string(), y.to_string())
+                    }
+                    _ => ("NULL".to_string(), "NULL".to_string(), "NULL".to_string()),
+                };
 
-                    http500_unless!(
+                http500_unless!(
                         "Failed to UPDATE person",
                         db.execute(format!(
                             "UPDATE person SET url = {}, address = {}, birth_day = {}, birth_month = {}, birth_year = {} WHERE name = CAST(unhex('{}') AS TEXT)",
@@ -108,7 +111,7 @@ pub(crate) fn handler(db: Connection, file: UploadedFile) -> Response {
                         ))
                     );
 
-                    http500_unless!(
+                http500_unless!(
                         "Failed to INSERT INTO pzk",
                         // Duplicate name in input => same person_id twice => INSERT OR IGNORE
                         db.execute(format!(
@@ -116,8 +119,7 @@ pub(crate) fn handler(db: Connection, file: UploadedFile) -> Response {
                             snapshot_time, hex_name
                         ))
                     );
-                }
-            },
+            }
         }
     }
 
