@@ -4,7 +4,6 @@ mod hex_fmt;
 mod import_airtable;
 mod list_current;
 mod nullint_fmt;
-mod update_person;
 mod util;
 
 use cgi::http::{Method, header};
@@ -75,10 +74,6 @@ fn handler(req: Request) -> Response {
         Some("list-current") => match req.method() {
             &Method::GET => list_current::handler(db, req),
             _ => text_response(405, "Request method must be GET.\r\n"),
-        },
-        Some("update-person") => match req.method() {
-            &Method::POST => update_person::handler(db, req),
-            _ => text_response(405, "Request method must be POST.\r\n"),
         },
         Some(_) => text_response(404, "No such action.\r\n"),
     }
