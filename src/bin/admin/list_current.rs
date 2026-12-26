@@ -28,7 +28,6 @@ pub(crate) fn handler(db: Connection, _: Request) -> Response {
 
     for i in query {
         let row = http500_unless!("Failed to fetch row", i);
-        let id = read_col!(row, "id", i64).to_string();
         let name = read_col!(row, "name", &str).to_string();
         let url = read_col!(row, "url", Option<&str>).map(|url| url.to_string());
         let birth_year = read_col!(row, "birth_year", Option<i64>);
@@ -40,37 +39,25 @@ pub(crate) fn handler(db: Connection, _: Request) -> Response {
             tr.table_cell(|td| td.text(ctime))
                 .table_cell(|td| td.text(name))
                 .table_cell(|td| {
-                    td.form(|form| {
-                        form.target("_blank")
-                            .action("?update-person")
-                            .method("POST")
-                            .enctype("text/plain")
-                            .input(|input| input.name("id").type_("hidden").value(id.clone()))
-                            .input(|input| {
-                                input.name("url").type_("text");
+                    td.input(|input| {
+                        input.type_("text").readonly("");
 
-                                match url {
-                                    None => {}
-                                    Some(uri) => {
-                                        input.value(uri);
-                                    }
-                                }
+                        match url {
+                            None => {}
+                            Some(uri) => {
+                                input.value(uri);
+                            }
+                        }
 
-                                input
-                            })
-                            .input(|input| {
-                                input
-                                    .name("birthday")
-                                    .type_("text")
-                                    .size("10")
-                                    .value(format!(
-                                        "{}.{}.{}",
-                                        NullIntFmt::new(birth_day, Some(2), "--"),
-                                        NullIntFmt::new(birth_month, Some(2), "--"),
-                                        NullIntFmt::new(birth_year, Some(4), "----")
-                                    ))
-                            })
-                            .input(|input| input.type_("submit").value("Save"))
+                        input
+                    })
+                    .input(|input| {
+                        input.type_("text").readonly("").size("10").value(format!(
+                            "{}.{}.{}",
+                            NullIntFmt::new(birth_day, Some(2), "--"),
+                            NullIntFmt::new(birth_month, Some(2), "--"),
+                            NullIntFmt::new(birth_year, Some(4), "----")
+                        ))
                     })
                 })
         });
